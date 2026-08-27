@@ -242,12 +242,20 @@ class MemeResponderPlugin(Star):
 
     @filter.on_llm_response()
     async def on_llm_response(self, event: AstrMessageEvent, resp: LLMResponse):
-        """LLM 回复后：解析关键词，抓取表情包并发送。"""
+        """LLM 回复后：剥离关键词标记，解析关键词，抓取表情包并发送。"""
         key = self._trigger_key(event)
         if key not in self._triggers:
             return
         self._triggers.pop(key, None)  # 一次性消费
         text = self._llm_text(resp)
+        if not text:
+            return
+        # 1) 从回复文本中剥离 {{MEME_KEYWORD}} 标记行（避免标记发给用户）
+        clean_text = self._strip_meme_mark(text)
+        if clean_text != text:
+            self._set_llm_text(resp, clean_text)
+            logger.debug("[meme_responder] 已从回复中剥离表情关键词标记")
+        # 2) 解析关键词并发送表情包
         keyword = self._parse_keyword(text)
         if not keyword:
             logger.debug("[meme_responder] AI 未给出表情关键词，跳过")
@@ -265,29 +273,82 @@ class MemeResponderPlugin(Star):
             from astrbot.api.message_components import Image as AImage
 
             img = AImage.fromBytes(data)
-            chain = MessageChain().message(img)
+            chain = MessageChain(chain=[img])
             await self.context.send_message(event.unified_msg_origin, chain)
             logger.info(f"[meme_responder] 已发送表情包（关键词: {keyword}）")
         except Exception as e:
             logger.error(f"[meme_responder] 发送表情包失败: {e}")
 
     @staticmethod
+    def _strip_meme_mark(text: str) -> str:
+        """从 LLM 回复中移除 {{MEME_KEYWORD}}...{{/MEME_KEYWORD}} 标记（含所在行）。"""
+        if not text:
+            return text
+        # 标记独立成行（前面只有空白或行首）：连行删除
+        cleaned = re.sub(
+            r"^[ \t]*\{\{MEME_KEYWORD\}\}.*?\{\{/MEME_KEYWORD\}\}[ \t]*\n?",
+            "",
+            text,
+            flags=re.M | re.S,
+        )
+        # 标记出现在行中：仅删标记本身
+        cleaned = re.sub(
+            r"\{\{MEME_KEYWORD\}\}.*?\{\{/MEME_KEYWORD\}\}",
+            "",
+            cleaned,
+            flags=re.S,
+        )
+        cleaned = re.sub(r"[ \t]*\n[ \t]*", "\n", cleaned)  # 清理空行残留空白
+        cleaned = cleaned.strip()
+        # 兜底：行首 MEME: 前缀行
+        cleaned = re.sub(r"^MEME:[^\n]*\n?", "", cleaned)
+        return cleaned.strip()
+
+    @staticmethod
+    def _set_llm_text(resp, text: str) -> None:
+        """就地修改 LLM 响应的文本内容（各版本字段名兼容）。"""
+        if resp is None:
+            return
+        for attr in ("completion_text", "result", "text"):
+            try:
+                if hasattr(resp, attr):
+                    setattr(resp, attr, text)
+                    return
+            except Exception:
+                continue
+        try:
+            rc = getattr(resp, "result_chain", None)
+            if rc is not None and hasattr(rc, "chain"):
+                for comp in rc.chain:
+                    if getattr(comp, "type", None) == "Plain" or type(comp).__name__ == "Plain":
+                        try:
+                            comp.text = text
+                            return
+                        except Exception:
+                            continue
+        except Exception:
+            pass
+
+    @staticmethod
     def _parse_keyword(text: str) -> str:
-        """从 LLM 回复中提取 {{MEME_KEYWORD}}关键词{{/MEME_KEYWORD}}。"""
+        """从 LLM 回复中提取表情关键词。
+
+        只认两种显式格式，避免把正常回复误判为关键词：
+        - {{MEME_KEYWORD}}关键词{{/MEME_KEYWORD}}（推荐）
+        - 独立行 MEME:关键词（兜底）
+        """
         if not text:
             return ""
         m = re.search(r"\{\{MEME_KEYWORD\}\}(.*?)\{\{/MEME_KEYWORD\}\}", text, re.S)
         if m:
             kw = m.group(1).strip()
             return "" if kw in ("无", "none", "None", "-") else kw
-        # 兜底：末尾单行形如 "MEME:关键词" 或 "关键词"
+        # 兜底：独立行 "MEME:关键词"
         for line in reversed(text.splitlines()):
             line = line.strip()
             if line.startswith("MEME:"):
                 kw = line[5:].strip()
                 return "" if kw in ("无", "none") else kw
-            if 2 <= len(line) <= 8 and not re.search(r"[，。！？,.!?]", line):
-                return line
         return ""
 
     @staticmethod
