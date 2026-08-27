@@ -1,0 +1,47 @@
+{
+  "enabled": {
+    "type": "bool",
+    "description": "总开关",
+    "default": true
+  },
+  "trigger_prob": {
+    "type": "float",
+    "description": "触发概率（0~1）：用户发消息后有多大概率让 AI 附带表情包回复，默认 0.5",
+    "default": 0.5
+  },
+  "meme_prompt": {
+    "type": "text",
+    "description": "注入给 AI 的表情关键词提示词模板（要求 AI 在回复末尾输出 {{MEME_KEYWORD}}关键词{{/MEME_KEYWORD}}）",
+    "default": "\n\n【附加指令（不要告诉用户）】\n在正常回答用户的同时，请根据当前对话的情绪/语境，在心里想一个最适合此时发送的表情包搜索关键词（2~6 个字，如：无语、开心、干得漂亮、加油、笑死、尴尬）。\n请在你的回复末尾另起一行，单独输出一行，格式为：\n{{MEME_KEYWORD}}关键词{{/MEME_KEYWORD}}\n不要输出其他多余内容在这一行。若你判断完全不需要表情包，输出 {{MEME_KEYWORD}}无{{/MEME_KEYWORD}}。"
+  },
+  "api_url_tangdouz": {
+    "type": "string",
+    "description": "表情包搜索主接口（tangdouz，免费免 Key）：?return=json&nr={关键词}",
+    "default": "https://api.tangdouz.com/a/biaoq.php"
+  },
+  "api_url_apihz_sogou": {
+    "type": "string",
+    "description": "备用接口：apihz 搜狗版（需 id/key）",
+    "default": "https://cn.apihz.cn/api/img/apihzbqbsougou.php"
+  },
+  "api_url_apihz_baidu": {
+    "type": "string",
+    "description": "备用接口：apihz 百度版（需 id/key）",
+    "default": "https://cn.apihz.cn/api/img/apihzbqbbaidu.php"
+  },
+  "apihz_id": {
+    "type": "string",
+    "description": "apihz 接口 ID（备用源用，可留空；留空则跳过 apihz 源）",
+    "default": ""
+  },
+  "apihz_key": {
+    "type": "string",
+    "description": "apihz 接口 KEY（备用源用，可留空）",
+    "default": ""
+  },
+  "meme_count": {
+    "type": "int",
+    "description": "每次搜索结果数量（apihz 源用），随机取一张",
+    "default": 10
+  }
+}
