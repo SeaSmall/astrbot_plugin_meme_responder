@@ -46,3 +46,9 @@ https://github.com/SeaSmall/astrbot_plugin_meme_responder
 
 - 表情包来源为第三方免费接口，图片版权归原作者；请合理使用。
 - 接口可能随第三方调整而失效，插件已做多源降级，可自行更换接口地址。
+
+## 更新日志
+
+- **v1.0.1**：修复两个问题——
+  - 表情包图片发送失败（`Plain text str type expected`）：`MessageChain().message(Image)` 改为 `MessageChain(chain=[Image])`；
+  - AI 回复文本残留 `{{MEME_KEYWORD}}` 标记：`on_llm_response` 先剥离标记再放行回复；收紧关键词解析（仅认显式标记，避免把正常回复误判为关键词）。
