@@ -2,7 +2,7 @@ name: astrbot_plugin_meme_responder
 display_name: AI 表情包回复
 desc: 用户发消息时按概率触发，让 AI 在回答的同时输出表情关键词，调用免费表情包搜索 API 抓取表情包图片发给用户
 short_desc: AI 回复时附带表情包
-version: 1.0.1
+version: 1.0.2
 author: SeaSmall
 repo: https://github.com/SeaSmall/astrbot_plugin_meme_responder
 license: MIT

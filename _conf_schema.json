@@ -43,5 +43,15 @@
     "type": "int",
     "description": "每次搜索结果数量（apihz 源用），随机取一张",
     "default": 10
+  },
+  "send_timeout": {
+    "type": "int",
+    "description": "表情包发送超时（秒）：QQ 官方等平台媒体上传可能重试较久，超时后自动尝试下一张/跳过（默认 30 秒）",
+    "default": 30
+  },
+  "max_meme_mb": {
+    "type": "int",
+    "description": "表情包文件大小上限（MB），超过则跳过（QQ 官方媒体上传有大小限制，默认 8）",
+    "default": 8
   }
 }

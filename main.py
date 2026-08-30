@@ -59,6 +59,24 @@ MEME_PROMPT_TEMPLATE = (
     "不要输出其他多余内容在这一行。若你判断完全不需要表情包，输出 {{MEME_KEYWORD}}无{{/MEME_KEYWORD}}。"
 )
 
+# 图片格式魔数校验（防止把 HTML 错误页/防盗链响应当图片上传 -> QQ 官方接口拒收返回 None）
+MAX_MEME_BYTES = 8 * 1024 * 1024  # 8MB 上限，超出跳过（QQ 官方媒体有大小限制）
+
+
+def _is_valid_image(data: bytes, max_bytes: int = MAX_MEME_BYTES) -> bool:
+    """校验下载内容是否为常见图片格式且大小合理。"""
+    if not data or len(data) < 12 or len(data) > max_bytes:
+        return False
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return True
+    if data[:3] == b"\xff\xd8\xff":
+        return True
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    return False
+
 
 class MemeResponderPlugin(Star):
     """AI 表情包回复插件：触发时让 AI 顺带输出表情关键词，抓取表情包图片发给用户。"""
@@ -196,12 +214,18 @@ class MemeResponderPlugin(Star):
         return random.choice(urls)
 
     async def _download_meme(self, url: str) -> bytes | None:
-        """下载表情包图片，失败返回 None。"""
+        """下载表情包图片并校验格式；失败/非法内容返回 None。"""
         try:
-            return await asyncio.to_thread(self._http_get_bytes, url)
+            data = await asyncio.to_thread(self._http_get_bytes, url)
         except Exception as e:
             logger.warning(f"[meme_responder] 表情包下载失败 {url}: {e}")
             return None
+        if not _is_valid_image(data, self._cfg_int("max_meme_mb", 8) * 1024 * 1024):
+            logger.warning(
+                f"[meme_responder] 下载内容不是有效图片或超出大小限制（可能被防盗链或返回 HTML），跳过: {url}"
+            )
+            return None
+        return data
 
     # ---------------------------------------------------------------- 事件
     @filter.event_message_type(filter.EventMessageType.ALL)
@@ -262,22 +286,37 @@ class MemeResponderPlugin(Star):
             return
         logger.info(f"[meme_responder] AI 表情关键词: {keyword}")
         urls = await self._fetch_meme_images(keyword)
-        url = self._pick_meme_url(urls)
-        if not url:
+        if not urls:
             logger.warning("[meme_responder] 未获取到表情包，跳过")
             return
-        data = await self._download_meme(url)
-        if not data:
-            return
-        try:
-            from astrbot.api.message_components import Image as AImage
+        timeout = self._cfg_int("send_timeout", 30)
+        random.shuffle(urls)
+        sent = False
+        # 最多尝试 3 张：下载校验 -> 发送（带超时，避免 QQ 官方媒体上传重试阻塞过久）
+        for url in urls[:3]:
+            data = await self._download_meme(url)
+            if not data:
+                continue
+            try:
+                from astrbot.api.message_components import Image as AImage
 
-            img = AImage.fromBytes(data)
-            chain = MessageChain(chain=[img])
-            await self.context.send_message(event.unified_msg_origin, chain)
-            logger.info(f"[meme_responder] 已发送表情包（关键词: {keyword}）")
-        except Exception as e:
-            logger.error(f"[meme_responder] 发送表情包失败: {e}")
+                img = AImage.fromBytes(data)
+                chain = MessageChain(chain=[img])
+                await asyncio.wait_for(
+                    self.context.send_message(event.unified_msg_origin, chain),
+                    timeout=timeout,
+                )
+                logger.info(f"[meme_responder] 已发送表情包（关键词: {keyword}）")
+                sent = True
+                break
+            except Exception as e:
+                logger.warning(
+                    f"[meme_responder] 发送表情包失败（{url}），尝试下一张: {e}"
+                )
+        if not sent:
+            logger.error(
+                f"[meme_responder] 表情包发送失败（关键词: {keyword}），已跳过（不影响文字回复）"
+            )
 
     @staticmethod
     def _strip_meme_mark(text: str) -> str:
